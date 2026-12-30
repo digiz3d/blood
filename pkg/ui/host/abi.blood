@@ -135,6 +135,19 @@ pub enum BackingScale {
     Scale1x
 }
 
+/// How the native window presents completed frames to the display.
+///
+/// `Vsync` is the default: it keeps tear-free VSync pacing. `Immediate` opts out of VSync
+/// pacing where the platform supports it (on Windows this uses a tearing-capable HWND
+/// swapchain when available and presents with `SyncInterval = 0`; unsupported platforms keep
+/// VSync). Use `Immediate` for real-time games, emulators, and tools that pace frames
+/// themselves.
+@derive(Eq, Show, Hash, Copy)
+pub enum PresentMode {
+    Vsync
+    Immediate
+}
+
 /// What kind of native or offscreen surface `Window.open` creates (`UI_WINDOW_*`).
 /// Each variant carries only the options legal for that surface kind, making illegal
 /// combinations (such as `unified_toolbar` on a panel/HUD, `activating` + `no_key`,
@@ -149,12 +162,14 @@ pub enum SurfaceMode {
     /// and AppKit routes the key to the sibling like other `Cmd` chords without emitting `EV_KEY`;
     /// does not enable AppKit native window tabbing; no-op on Linux/Windows);
     /// `min_w_pt` and `min_h_pt` set minimum content size in logical points (`0.0` = unconstrained).
+    /// `present_mode` selects VSync (default) or opt-in `Immediate` presentation.
     Standard {
         start_hidden: bool = false
         unified_toolbar: bool = false
         tabbed: bool = false
         min_w_pt: f32 = 0.0
         min_h_pt: f32 = 0.0
+        present_mode: ui.PresentMode = ui.PresentMode.Vsync
     }
     /// A borderless panel floating above other apps on every Space (`UI_WINDOW_FLOATING_PANEL`);
     /// `Window.set_visible` shows and hides it.
@@ -229,6 +244,9 @@ pub const WINDOW_LIGHT: u64 = 16384u64
 /// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_TABBED`): routes `Cmd+W` to the app and
 /// moves the macOS `Window -> Close` menu item to `Close Window` (`Cmd+Shift+W`) while key.
 pub const WINDOW_TABBED: u64 = 32768u64
+/// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_PRESENT_IMMEDIATE`): opts out of VSync
+/// presentation when the platform supports it (Windows HWND swapchain tearing path).
+pub const WINDOW_PRESENT_IMMEDIATE: u64 = 65536u64
 /// Maximum simultaneous native windows (`UI_MAX_WINDOWS` in `ui_host_abi.h`).
 pub const MAX_WINDOWS: u64 = 16u64
 /// Flag bit in `WindowHost.present_frame` (`UI_PRESENT_OFFSCREEN`) to render into the offscreen
@@ -407,11 +425,12 @@ impl std.Default for ui.SurfaceMode {
 @budget(max_heap_allocs: 0)
 pub fn SurfaceMode.open_bits(m: ui.SurfaceMode) -> u64 {
     match m {
-        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, .. } => {
+        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, present_mode, .. } => {
             WINDOW_KIND_STANDARD
                 | (if start_hidden { ui.WINDOW_START_HIDDEN } else { 0u64 })
                 | (if unified_toolbar { ui.WINDOW_UNIFIED_TOOLBAR } else { 0u64 })
                 | (if tabbed { ui.WINDOW_TABBED } else { 0u64 })
+                | (if present_mode is ui.PresentMode.Immediate { ui.WINDOW_PRESENT_IMMEDIATE } else { 0u64 })
         }
         ui.SurfaceMode.FloatingPanel { start_hidden, focus, ignores_mouse, .. } => {
             let focus_bit: u64 = match focus {
