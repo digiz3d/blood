@@ -93,17 +93,18 @@ priv fn check_surface_mode_abi_zero_alloc() needs { std.r#test.Asserts } {
                 let b_std = ui.SurfaceMode.Standard { start_hidden: bools[i], unified_toolbar: bools[j], tabbed: bools[t] }.open_bits()
                 assert (b_std & kind_mask) == 0u64
                 assert ((b_std & ui.WINDOW_TABBED) != 0u64) == bools[t]
+                assert (b_std & ui.WINDOW_PRESENT_IMMEDIATE) == 0u64
                 assert (b_std & (ui.WINDOW_NO_KEY | ui.WINDOW_ACTIVATING | ui.WINDOW_IGNORES_MOUSE | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT)) == 0u64
                 t = t + 1u64
             }
             let b_hud = ui.SurfaceMode.OverlayHud { start_hidden: bools[i], ignores_mouse: bools[j] }.open_bits()
             assert (b_hud & kind_mask) == 2u64 && (b_hud & ui.WINDOW_NO_KEY) != 0u64
-            assert (b_hud & (ui.WINDOW_ACTIVATING | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
+            assert (b_hud & (ui.WINDOW_ACTIVATING | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED | ui.WINDOW_PRESENT_IMMEDIATE)) == 0u64
             let k: u64 = 0u64
             while k < 3u64 {
                 let b_pan = ui.SurfaceMode.FloatingPanel { start_hidden: bools[i], focus: focuses[k], ignores_mouse: bools[j] }.open_bits()
                 assert (b_pan & kind_mask) == 1u64
-                assert (b_pan & (ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
+                assert (b_pan & (ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED | ui.WINDOW_PRESENT_IMMEDIATE)) == 0u64
                 assert !((b_pan & ui.WINDOW_ACTIVATING) != 0u64 && (b_pan & ui.WINDOW_NO_KEY) != 0u64)
                 k = k + 1u64
             }
@@ -111,7 +112,7 @@ priv fn check_surface_mode_abi_zero_alloc() needs { std.r#test.Asserts } {
         }
         let b_hl = ui.SurfaceMode.Headless { scale: scales[i] }.open_bits()
         assert (b_hl & kind_mask) == 0u64 && (b_hl & ui.WINDOW_HEADLESS_DAEMON) != 0u64
-        assert (b_hl & (ui.WINDOW_START_HIDDEN | ui.WINDOW_NO_KEY | ui.WINDOW_ACTIVATING | ui.WINDOW_IGNORES_MOUSE | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
+        assert (b_hl & (ui.WINDOW_START_HIDDEN | ui.WINDOW_NO_KEY | ui.WINDOW_ACTIVATING | ui.WINDOW_IGNORES_MOUSE | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_LIGHT | ui.WINDOW_TABBED | ui.WINDOW_PRESENT_IMMEDIATE)) == 0u64
         i = i + 1u64
     }
 }
@@ -287,6 +288,7 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(UI_WINDOW_SCALE_1X == ${ui.WINDOW_SCALE_1X}u, \"UI_WINDOW_SCALE_1X\");\n")
     s.push("_Static_assert(UI_WINDOW_LIGHT == ${ui.WINDOW_LIGHT}u, \"UI_WINDOW_LIGHT\");\n")
     s.push("_Static_assert(UI_WINDOW_TABBED == ${ui.WINDOW_TABBED}u, \"UI_WINDOW_TABBED\");\n")
+    s.push("_Static_assert(UI_WINDOW_PRESENT_IMMEDIATE == ${ui.WINDOW_PRESENT_IMMEDIATE}u, \"UI_WINDOW_PRESENT_IMMEDIATE\");\n")
     s.push("_Static_assert(UI_MAX_WINDOWS == ${ui.MAX_WINDOWS}u, \"UI_MAX_WINDOWS\");\n")
     s.push("_Static_assert(UI_WINDOW_LEVEL_NORMAL == ${ui.WindowLevel.Normal.bits()}u, \"UI_WINDOW_LEVEL_NORMAL\");\n")
     s.push("_Static_assert(UI_WINDOW_LEVEL_FLOATING == ${ui.WindowLevel.Floating.bits()}u, \"UI_WINDOW_LEVEL_FLOATING\");\n")
@@ -990,6 +992,9 @@ test "SurfaceMode unified_toolbar and min_w_pt/min_h_pt defaults, headless live-
     let unified = ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 640.0, min_h_pt: 440.0 }
     assert unified.open_bits() == 4096u64 && unified.min_size_pt() == (640.0, 440.0)
     assert ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }.open_bits() == (128u64 | 4096u64)
+    assert ui.SurfaceMode.Standard { present_mode: .Immediate }.open_bits() == ui.WINDOW_PRESENT_IMMEDIATE
+    assert ui.SurfaceMode.Standard { present_mode: .Vsync } == ui.SurfaceMode.Standard {}
+    assert ui.SurfaceMode.Standard { present_mode: .Immediate } != ui.SurfaceMode.Standard {}
 
     provide { ui.WindowHost, TestReentrySym } {
         if false { let _ = on_live_reentry_probe(0u64, zero_ev(), 0u64) }

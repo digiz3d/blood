@@ -203,6 +203,7 @@ typedef struct UiWinSurface {
     bool             prefer_warp; // Force WARP software rasterizer (deterministic headless CI)
     bool             is_overlay;  // Overlay HUD surface (disables ClearType; 0 B companion atlas)
     bool             theme_light; // Initial opaque clear theme (false = dark, true = light)
+    bool             present_immediate; // UI_WINDOW_PRESENT_IMMEDIATE: bypass VSync when supported
 } UiWinSurface;
 
 typedef struct UiGpu UiGpu;

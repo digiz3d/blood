@@ -214,6 +214,7 @@ typedef struct {
     void         *display;    // struct wl_display * or xcb_connection_t *
     void         *wl_surface; // struct wl_surface *
     uint32_t      xcb_window;
+    bool          present_immediate; // UI_WINDOW_PRESENT_IMMEDIATE: bypass VSync when supported
 } UiSurface;
 
 // GPU (wgpu_linux.c, for shell_linux.c): instanced quads, glyphs, strokes and images through the

@@ -140,6 +140,8 @@ struct UiGpu {
     WGPUTextureFormat   view_fmt;
     WGPUCompositeAlphaMode alpha_mode;
     WGPUCompositeAlphaMode panel_alpha_mode;
+    bool                present_immediate;
+    bool                allow_immediate;
     bool                surface_ok;
     bool                surface_configured;
     bool                headless;
@@ -336,6 +338,13 @@ static void choose_surface_format(UiGpu *g, UiSurfaceKind kind) {
         g->surface_fmt = pick;
         g->view_fmt = srgb_of(pick);
     }
+    g->allow_immediate = false;
+    for (size_t i = 0; i < caps.presentModeCount; i++) {
+        if (caps.presentModes[i] == WGPUPresentMode_Immediate) {
+            g->allow_immediate = true;
+            break;
+        }
+    }
     g->alpha_mode = WGPUCompositeAlphaMode_Auto;
     g->panel_alpha_mode = WGPUCompositeAlphaMode_Auto;
     for (size_t i = 0; i < caps.alphaModeCount; i++) {
@@ -478,7 +487,8 @@ static bool configure_targets(UiGpu *g) {
     cfg.viewFormatCount = g->view_fmt != g->surface_fmt ? 1 : 0;
     cfg.viewFormats = &g->view_fmt;
     cfg.alphaMode = g->alpha_mode;
-    cfg.presentMode = WGPUPresentMode_Fifo;
+    cfg.presentMode = (g->present_immediate && g->allow_immediate)
+        ? WGPUPresentMode_Immediate : WGPUPresentMode_Fifo;
     wgpuSurfaceConfigure(g->surface, &cfg);
     g->px_w = pw; g->px_h = ph;
     g->surface_ok = true;
@@ -765,6 +775,7 @@ UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_p
     g->height_pt = height_pt > 0 ? height_pt : 1u;
     g->scale = (isfinite(scale) && scale >= 0.25f) ? scale : 1.0f;
     g->headless = !surf || surf->kind == UI_SURFACE_HEADLESS;
+    g->present_immediate = surf && surf->present_immediate && !g->headless;
     g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
     g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
 

@@ -451,6 +451,7 @@ struct UiMetal {
     CAMetalLayer              *layer;
     // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
     CAMetalLayer              *overlay_layer;
+    bool                       present_immediate;
     bool                       overlay_dirty;
     bool                       overlay_allocated;
     id<MTLTexture>             offscreen_tex;
@@ -5776,6 +5777,17 @@ static void apply_compiled_ui_pipelines_locked(
     m->shader_reload_gen++;
 }
 
+void ui_metal_set_present_immediate(UiMetal *m, bool immediate) {
+    if (!m) return;
+    m->present_immediate = immediate;
+    if (m->layer && [m->layer respondsToSelector:@selector(setDisplaySyncEnabled:)]) {
+        [m->layer setValue:@(!immediate) forKey:@"displaySyncEnabled"];
+    }
+    if (m->overlay_layer && [m->overlay_layer respondsToSelector:@selector(setDisplaySyncEnabled:)]) {
+        [m->overlay_layer setValue:@(!immediate) forKey:@"displaySyncEnabled"];
+    }
+}
+
 // Windowed callers must invoke on the main thread (matches AppKit/CoreAnimation layer ownership).
 void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
     if (!m || m->headless) return;
@@ -5810,6 +5822,9 @@ void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
         // Valid values are 2 or 3 (1 throws NSInvalidArgumentException). Double buffering cuts
         // one full-window drawable while the overlay layer is active above sibling views.
         ov.maximumDrawableCount = 2;
+        if (m->present_immediate && [ov respondsToSelector:@selector(setDisplaySyncEnabled:)]) {
+            [ov setValue:@NO forKey:@"displaySyncEnabled"];
+        }
     }
 }
 
@@ -6171,6 +6186,9 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
         m->layer.drawableSize = CGSizeMake(width_pt * m->scale, height_pt * m->scale);
         // Keep 3 on the main layer to match RING_COUNT for stall-free 120 Hz ProMotion triple buffering.
         m->layer.maximumDrawableCount = 3;
+        if (m->present_immediate && [m->layer respondsToSelector:@selector(setDisplaySyncEnabled:)]) {
+            [m->layer setValue:@NO forKey:@"displaySyncEnabled"];
+        }
     } else {
         // A windowed renderer without a drawable layer can never present a frame.
         fprintf(stderr, "ui metal: windowed renderer without a CAMetalLayer\n");

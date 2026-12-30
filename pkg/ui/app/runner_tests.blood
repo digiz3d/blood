@@ -133,6 +133,11 @@ test "WindowSpec equality and WindowKind.surface_mode conversion" {
     }
     let tb_mode = toolbar_spec.surface_mode(false)
     assert tb_mode == ui.SurfaceMode.Standard { unified_toolbar: true, tabbed: true }
+    let immediate_spec = ui.app.WindowKind.Standard {
+        initial_size: ui.Size.new(640.0, 480.0)
+        present_mode: .Immediate
+    }
+    assert immediate_spec.surface_mode(false) == ui.SurfaceMode.Standard { present_mode: .Immediate }
 
     let hud_spec = ui.app.WindowKind.OverlayHud {
         size: ui.Size.new(120.0, 40.0)

@@ -44,6 +44,19 @@
 static const GUID UI_IID_IDXGIFactory6 = {
     0xc1b6694fu, 0xff09u, 0x44a9u, { 0xb0u, 0x3cu, 0x77u, 0x90u, 0x0au, 0x0au, 0x1du, 0x17u }
 };
+// Exact IID_IDXGIFactory5 from Windows SDK dxgi1_5.h, for PresentAllowTearing feature probing.
+static const GUID UI_IID_IDXGIFactory5 = {
+    0x7632e1f5u, 0xee65u, 0x4ca1u, { 0x9du, 0x9au, 0x9du, 0x8bu, 0x1du, 0x0fu, 0x1cu, 0x36u }
+};
+#ifndef DXGI_FEATURE_PRESENT_ALLOW_TEARING
+#define DXGI_FEATURE_PRESENT_ALLOW_TEARING 1
+#endif
+#ifndef DXGI_PRESENT_ALLOW_TEARING
+#define DXGI_PRESENT_ALLOW_TEARING 0x00000200u
+#endif
+#ifndef DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
+#define DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING 2048u
+#endif
 
 #define RING_COUNT            3u
 #define SWAPCHAIN_BUFFERS     3u
@@ -876,6 +889,9 @@ struct UiGpu {
     IDXGISwapChain3            *swapchain;
     HANDLE                      frame_waitable;
     bool                        swapchain_waitable;
+    bool                        present_immediate;
+    bool                        allow_tearing;
+    bool                        swapchain_tearing;
     bool                        frame_latency_ready;
     ID3D12Resource             *sc_bufs[SWAPCHAIN_BUFFERS];
 
@@ -1316,6 +1332,7 @@ static void release_swapchain(UiGpu *g) {
         g->frame_waitable = NULL;
     }
     g->swapchain_waitable = false;
+    g->swapchain_tearing = false;
     g->frame_latency_ready = false;
     COM_RELEASE(g->swapchain);
 }
@@ -1410,14 +1427,24 @@ static bool configure_targets(UiGpu *g) {
         if (g->surf.kind != UI_WIN_SURFACE_DCOMP && !(g->surf.kind == UI_WIN_SURFACE_HWND && g->surf.hwnd)) {
             return false;
         }
-        scd.Flags = (UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-        bool waitable = true;
+        UINT base_flags = 0u;
+        bool waitable = false;
+        bool tearing = false;
+        if (g->present_immediate) {
+            tearing = g->allow_tearing && g->surf.kind == UI_WIN_SURFACE_HWND;
+            base_flags = tearing ? (UINT)DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
+        } else {
+            waitable = true;
+            base_flags = (UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        }
+        scd.Flags = base_flags;
         IDXGISwapChain1 *sc1 = NULL;
         HRESULT hr = create_swapchain_with_flags(g, &scd, &sc1);
         if (FAILED(hr) || !sc1) {
             COM_RELEASE(sc1);
             scd.Flags = 0u;
             waitable = false;
+            tearing = false;
             hr = create_swapchain_with_flags(g, &scd, &sc1);
         }
         if (FAILED(hr) || !sc1) { COM_RELEASE(sc1); return false; }
@@ -1425,8 +1452,9 @@ static bool configure_targets(UiGpu *g) {
         COM_RELEASE(sc1);
         if (FAILED(hr) || !g->swapchain) return false;
         // Record the creation flag even if querying the handle fails: DXGI requires ResizeBuffers
-        // to pass the exact same DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT bit.
+        // to pass the exact same swapchain flags (waitable and/or allow-tearing).
         g->swapchain_waitable = waitable;
+        g->swapchain_tearing = tearing;
         g->frame_latency_ready = false;
         if (waitable) {
             HRESULT lhr = IDXGISwapChain3_SetMaximumFrameLatency(g->swapchain, SWAPCHAIN_MAX_LATENCY);
@@ -1439,7 +1467,9 @@ static bool configure_targets(UiGpu *g) {
         }
         g->swapchain_gen++;
     } else {
-        UINT sc_flags = g->swapchain_waitable ? (UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT : 0u;
+        UINT sc_flags = 0u;
+        if (g->swapchain_waitable) sc_flags |= (UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        if (g->swapchain_tearing) sc_flags |= (UINT)DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
         HRESULT hr = IDXGISwapChain3_ResizeBuffers(
             g->swapchain, SWAPCHAIN_BUFFERS, pw, ph, DXGI_FORMAT_B8G8R8A8_UNORM, sc_flags
         );
@@ -2229,6 +2259,7 @@ UiGpu *ui_gpu_create(const UiWinSurface *surf, uint32_t width_pt, uint32_t heigh
     if (env_is_one("BLOOD_UI_FORCE_WARP")) g->surf.prefer_warp = true;
     ui_gpu_refresh_cleartype();
     g->headless = (!surf || surf->kind == UI_WIN_SURFACE_HEADLESS);
+    g->present_immediate = g->surf.present_immediate && !g->headless;
     g->theme_light = g->surf.theme_light;
     g->width_pt = width_pt > 0u ? width_pt : 1u;
     g->height_pt = height_pt > 0u ? height_pt : 1u;
@@ -2250,6 +2281,18 @@ UiGpu *ui_gpu_create(const UiWinSurface *surf, uint32_t width_pt, uint32_t heigh
     if (!g->fence_ev || !g->quads || !g->tris || !g->glyphs || !g->clips || !g->imgs || !g->text || !g->shared) {
         ui_gpu_destroy(g);
         return NULL;
+    }
+    if (g->present_immediate && g->surf.kind == UI_WIN_SURFACE_HWND && g->shared->factory) {
+        IDXGIFactory5 *f5 = NULL;
+        if (SUCCEEDED(IDXGIFactory6_QueryInterface(
+                g->shared->factory, &UI_IID_IDXGIFactory5, (void **)&f5)) && f5) {
+            BOOL allowed = FALSE;
+            if (SUCCEEDED(IDXGIFactory5_CheckFeatureSupport(
+                    f5, DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowed, (UINT)sizeof(allowed)))) {
+                g->allow_tearing = (allowed != FALSE);
+            }
+            COM_RELEASE(f5);
+        }
     }
     if (!create_gpu_objects(g)) {
         ui_gpu_destroy(g);
@@ -4341,7 +4384,13 @@ uint64_t ui_gpu_render(
     }
 
     if (!use_offscreen && g->swapchain) {
-        HRESULT phr = IDXGISwapChain3_Present(g->swapchain, 1u, 0u);
+        UINT sync_interval = 1u;
+        UINT present_flags = 0u;
+        if (g->present_immediate) {
+            sync_interval = 0u;
+            if (g->swapchain_tearing) present_flags = (UINT)DXGI_PRESENT_ALLOW_TEARING;
+        }
+        HRESULT phr = IDXGISwapChain3_Present(g->swapchain, sync_interval, present_flags);
         if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
             g->frame_latency_ready = false;
             g->device_lost = true;

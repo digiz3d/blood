@@ -73,7 +73,7 @@ pub enum QuitPolicy {
 /// Desktop window kind and geometry. Switching between `WindowKind` variants or toggling
 /// open-time flags (`tabbed`, `focus`, `ignores_mouse`, `Toolbar.None` vs `Unified`) applies
 /// when opening a new window; reactive fields (`visible`, `min`, `toolbar.sidebar_w`, `close`,
-/// `level`, and `FloatingPanel`/`OverlayHud` `size` and `origin`) diff each turn.
+/// `level`, and `FloatingPanel`/`OverlayHud` `size` and `origin`) diff each turn. `Standard.present_mode` is open-time.
 @derive(Copy, Eq, Show)
 pub enum WindowKind {
     Standard {
@@ -84,6 +84,7 @@ pub enum WindowKind {
         pub close: ui.app.ClosePolicy = .Close
         pub visible: bool = true
         pub tabbed: bool = false
+        pub present_mode: ui.PresentMode = ui.PresentMode.Vsync
     }
     FloatingPanel {
         pub size: ui.Size
@@ -271,12 +272,13 @@ priv fn kind_level(k: ui.app.WindowKind) -> Option<ui.WindowLevel> {
 pub fn WindowKind.surface_mode(k: ui.app.WindowKind, start_hidden: bool) -> ui.SurfaceMode {
     let mn = kind_min_size(k)
     match k {
-        .Standard { toolbar, tabbed, .. } => .Standard {
+        .Standard { toolbar, tabbed, present_mode, .. } => .Standard {
             start_hidden
             unified_toolbar: !(toolbar is .None)
             tabbed
             min_w_pt: mn.w
             min_h_pt: mn.h
+            present_mode
         }
         .FloatingPanel { focus, ignores_mouse, .. } => .FloatingPanel {
             start_hidden

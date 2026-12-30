@@ -569,6 +569,7 @@ typedef struct WinShell {
     bool              no_key;
     bool              activating;
     bool              ignores_mouse;
+    bool              present_immediate;
     bool              wants_glass;
     bool              glass_dark;
     bool              dwm_glass_applied;
@@ -3119,12 +3120,14 @@ static bool init_windowed_surface(WinShell *s) {
     }
 
     // Try DirectComposition first for tear-free SwapChainForComposition + vibrancy.
+    // Immediate presentation needs an HWND flip-discard swapchain (tearing/uncapped), which
+    // SwapChainForComposition cannot provide, so skip DComp for that opt-in mode.
     BloodDCompDevice *dcomp_dev = NULL;
     bool try_dcomp = false;
 #ifdef UI_WIN_TEST
     if (!g_test_force_no_dcomp)
 #endif
-    {
+    if (!s->present_immediate) {
         try_dcomp = SUCCEEDED(DCompositionCreateDevice(NULL, &DCOMP_IID_Device, (void **)&dcomp_dev)) && dcomp_dev != NULL;
     }
 
@@ -3227,6 +3230,7 @@ static bool init_windowed_surface(WinShell *s) {
                     .prefer_warp = s->prefer_warp,
                     .is_overlay = s->is_overlay,
                     .theme_light = s->theme_light,
+                    .present_immediate = s->present_immediate,
                 };
                 UiGpu *gpu = ui_gpu_create(&surf, s->w_pt, s->h_pt, effective_scale(s));
                 if (gpu) {
@@ -3263,6 +3267,7 @@ static bool init_windowed_surface(WinShell *s) {
                 .prefer_warp = s->prefer_warp,
                 .is_overlay = s->is_overlay,
                 .theme_light = s->theme_light,
+                .present_immediate = s->present_immediate,
             };
             UiGpu *gpu = ui_gpu_create(&surf, s->w_pt, s->h_pt, effective_scale(s));
             if (gpu) {
@@ -3815,6 +3820,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     s->no_key = ((kind & UI_WINDOW_NO_KEY) != 0uLL) || s->is_overlay;
     s->activating = ((kind & UI_WINDOW_ACTIVATING) != 0uLL) && !s->no_key;
     s->ignores_mouse = (kind & UI_WINDOW_IGNORES_MOUSE) != 0uLL;
+    s->present_immediate = (kind & UI_WINDOW_PRESENT_IMMEDIATE) != 0uLL && base_kind == UI_WINDOW_STANDARD;
     s->opacity = 1.0f;
     if ((kind & UI_WINDOW_HEADLESS_DAEMON) != 0uLL) {
         s->headless_daemon = true;
@@ -3868,6 +3874,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             .prefer_warp = s->prefer_warp,
             .is_overlay = s->is_overlay,
             .theme_light = s->theme_light,
+            .present_immediate = false,
         };
         s->gpu = ui_gpu_create(&surf, s->w_pt, s->h_pt, effective_scale(s));
         ok = (s->gpu != NULL);

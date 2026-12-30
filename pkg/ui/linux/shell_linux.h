@@ -109,6 +109,7 @@ typedef struct LinuxShell {
     bool          no_key;
     bool          ignores_mouse;
     bool          activating;
+    bool          present_immediate;
     uint64_t      next_tick_ns;
     char          title[256];
 

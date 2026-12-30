@@ -103,6 +103,7 @@ typedef struct MacShell {
     bool               no_key;
     bool               ignores_mouse;
     bool               activating;
+    bool               present_immediate;
     bool               tabbed;
     bool               unified_toolbar;
     bool               entering_fullscreen;
@@ -3159,6 +3160,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     s->no_key = (kind & UI_WINDOW_NO_KEY) != 0 || s->is_overlay;
     s->ignores_mouse = (kind & UI_WINDOW_IGNORES_MOUSE) != 0;
     s->activating = (kind & UI_WINDOW_ACTIVATING) != 0 && !s->no_key;
+    s->present_immediate = (kind & UI_WINDOW_PRESENT_IMMEDIATE) != 0 && base_kind == UI_WINDOW_STANDARD;
     s->headless = headless;
     s->custom_headless = custom_headless;
     s->headless_daemon = headless_daemon;
@@ -3329,6 +3331,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         s->scale = (float)win.backingScaleFactor;
         if (s->scale < 1.0f) s->scale = 2.0f;
         s->metal = ui_metal_create((__bridge void *)mv.layer, s->w_pt, s->h_pt, s->scale, false);
+        if (s->metal) ui_metal_set_present_immediate(s->metal, s->present_immediate);
         if (!s->metal) {
             // No GPU pipeline means no frame can ever be drawn: put the window back and answer
             // failure, rather than hand the host a shell whose every present returns 0.

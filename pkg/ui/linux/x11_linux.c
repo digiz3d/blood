@@ -1442,7 +1442,7 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
         s->x11_map_seq = (uint32_t)mc.sequence;
     }
     xcb_flush(s->xcb);
-    UiSurface sd = { .kind = UI_SURFACE_XCB, .display = s->xcb, .xcb_window = s->xwin };
+    UiSurface sd = { .kind = UI_SURFACE_XCB, .display = s->xcb, .xcb_window = s->xwin, .present_immediate = s->present_immediate };
     s->gpu = ui_gpu_create(&sd, s->w_pt, s->h_pt, s->scale);
     s->kind = UI_SURFACE_XCB;
     return s->gpu != NULL;
